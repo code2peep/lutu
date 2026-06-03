@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  trips          Trip[]
+  expenses       Expense[]
+  spots          Spot[]
+  favoritedSpots FavoriteSpot[]
+
+  @@map("users")
+}
+
+model Trip {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String   @default("我的旅途")
+  startDate DateTime? @map("start_date") @db.Date
+  endDate   DateTime? @map("end_date") @db.Date
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+
+  @@index([userId])
+  @@map("trips")
+}
+
+model Expense {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  tripId      String?  @map("trip_id") @db.Uuid
+  amount      Decimal  @db.Decimal(10, 2)
+  category    String   @default("other")
+  note        String   @default("")
+  expenseDate DateTime @default(now()) @map("expense_date") @db.Date
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip Trip? @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tripId])
+  @@index([expenseDate])
+  @@map("expenses")
+}
+
+model Spot {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  type           String   @default("campsite")
+  description    String   @default("")
+  latitude       Decimal? @db.Decimal(10, 7)
+  longitude      Decimal? @db.Decimal(10, 7)
+  province       String   @default("")
+  city           String   @default("")
+  address        String   @default("")
+  hasWater       Boolean  @default(false) @map("has_water")
+  hasElectricity Boolean  @default(false) @map("has_electricity")
+  hasToilet      Boolean  @default(false) @map("has_toilet")
+  hasSignal      Boolean  @default(true) @map("has_signal")
+  isFree         Boolean  @default(false) @map("is_free")
+  priceNote      String   @default("") @map("price_note")
+  rating         Decimal  @default(0) @db.Decimal(2, 1)
+  reviewCount    Int      @default(0) @map("review_count")
+  imageUrl       String   @default("") @map("image_url")
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  creator        User?          @relation(fields: [createdBy], references: [id])
+  favoritedBy    FavoriteSpot[]
+
+  @@index([type])
+  @@index([province])
+  @@index([latitude, longitude])
+  @@map("spots")
+}
+
+model FavoriteSpot {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  spotId    String   @map("spot_id") @db.Uuid
+  note      String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, spotId])
+  @@index([userId])
+  @@index([spotId])
+  @@map("favorite_spots")
+}
