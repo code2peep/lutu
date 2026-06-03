@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, StatusBar, Platform, Alert } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, StatusBar, Platform, Alert, Modal, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiCreateExpense, apiUpdateExpense, apiGetExpense } from "../lib/api";
 import { colors } from "../lib/colors";
@@ -9,6 +9,25 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // 常用金额快捷按钮
 const QUICK_AMOUNTS = [50, 100, 200, 500];
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+
+function formatDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return new Date();
+  return new Date(year, month - 1, day);
+}
+
+function formatDateLabel(value: string) {
+  const [year, month, day] = value.split("-");
+  return `${year}年${Number(month)}月${Number(day)}日`;
+}
 
 export default function AddExpenseScreen({ navigation, route }: any) {
   const editId = route.params?.id;
@@ -17,6 +36,12 @@ export default function AddExpenseScreen({ navigation, route }: any) {
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<ExpenseCategory>("fuel");
   const [note, setNote] = useState("");
+  const [date, setDate] = useState(formatDate(new Date()));
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const current = new Date();
+    return new Date(current.getFullYear(), current.getMonth(), 1);
+  });
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(isEdit);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +56,9 @@ export default function AddExpenseScreen({ navigation, route }: any) {
           setAmount(data.amount.toString());
           setCategory(data.category as ExpenseCategory);
           setNote(data.note || "");
+          setDate(data.expense_date);
+          const expenseDate = parseDate(data.expense_date);
+          setCalendarMonth(new Date(expenseDate.getFullYear(), expenseDate.getMonth(), 1));
         })
         .catch((err) => setError(err.message || "加载失败"))
         .finally(() => setLoadingData(false));
@@ -62,7 +90,7 @@ export default function AddExpenseScreen({ navigation, route }: any) {
         amount: parseFloat(amount),
         category,
         note: note.trim(),
-        expense_date: new Date().toISOString().split("T")[0],
+        expense_date: date,
       };
 
       if (isEdit) {
@@ -93,6 +121,38 @@ export default function AddExpenseScreen({ navigation, route }: any) {
   const handleQuickAmount = (quickAmount: number) => {
     setAmount(quickAmount.toString());
   };
+
+  const openDatePicker = () => {
+    const selectedDate = parseDate(date);
+    setCalendarMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+    setShowDatePicker(true);
+  };
+
+  const changeCalendarMonth = (offset: number) => {
+    setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
+  };
+
+  const handleSelectDate = (day: number) => {
+    const nextDate = formatDate(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
+    setDate(nextDate);
+    setShowDatePicker(false);
+  };
+
+  const handleSelectToday = () => {
+    const today = new Date();
+    setDate(formatDate(today));
+    setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setShowDatePicker(false);
+  };
+
+  const firstWeekday = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay();
+  const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+  const calendarDays = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+  ];
+  const selectedDate = parseDate(date);
+  const todayDate = new Date();
 
   if (loadingData) {
     return (
@@ -143,6 +203,21 @@ export default function AddExpenseScreen({ navigation, route }: any) {
             </View>
           )}
         </View>
+
+        {/* 日期 */}
+        <Text style={styles.sectionTitle}>日期</Text>
+        <TouchableOpacity style={styles.dateSelector} onPress={openDatePicker} activeOpacity={0.75}>
+          <View style={styles.dateSelectorLeft}>
+            <View style={styles.dateIcon}>
+              <Ionicons name="calendar-outline" size={22} color={colors.primary} />
+            </View>
+            <View>
+              <Text style={styles.dateValue}>{formatDateLabel(date)}</Text>
+              <Text style={styles.dateMeta}>{date === formatDate(new Date()) ? "今天" : date}</Text>
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+        </TouchableOpacity>
 
         {/* 分类 */}
         <Text style={styles.sectionTitle}>选择分类</Text>
@@ -204,6 +279,66 @@ export default function AddExpenseScreen({ navigation, route }: any) {
           )}
         </TouchableOpacity>
       </View>
+
+      <Modal visible={showDatePicker} transparent animationType="fade" onRequestClose={() => setShowDatePicker(false)}>
+        <Pressable style={styles.dateModalOverlay} onPress={() => setShowDatePicker(false)}>
+          <Pressable style={styles.dateModal}>
+            <View style={styles.dateModalHeader}>
+              <TouchableOpacity style={styles.monthBtn} onPress={() => changeCalendarMonth(-1)}>
+                <Ionicons name="chevron-back" size={22} color={colors.text} />
+              </TouchableOpacity>
+              <Text style={styles.dateModalTitle}>
+                {calendarMonth.getFullYear()}年{calendarMonth.getMonth() + 1}月
+              </Text>
+              <TouchableOpacity style={styles.monthBtn} onPress={() => changeCalendarMonth(1)}>
+                <Ionicons name="chevron-forward" size={22} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.weekRow}>
+              {WEEKDAYS.map((weekday) => (
+                <Text key={weekday} style={styles.weekday}>{weekday}</Text>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {calendarDays.map((day, index) => {
+                const isSelected = !!day
+                  && selectedDate.getFullYear() === calendarMonth.getFullYear()
+                  && selectedDate.getMonth() === calendarMonth.getMonth()
+                  && selectedDate.getDate() === day;
+                const isToday = !!day
+                  && todayDate.getFullYear() === calendarMonth.getFullYear()
+                  && todayDate.getMonth() === calendarMonth.getMonth()
+                  && todayDate.getDate() === day;
+
+                return day ? (
+                  <TouchableOpacity
+                    key={`${calendarMonth.toISOString()}-${day}`}
+                    style={[styles.dayCell, isSelected && styles.dayCellSelected, isToday && !isSelected && styles.dayCellToday]}
+                    onPress={() => handleSelectDate(day)}
+                  >
+                    <Text style={[styles.dayText, isSelected && styles.dayTextSelected, isToday && !isSelected && styles.dayTextToday]}>
+                      {day}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View key={`empty-${index}`} style={styles.dayCell} />
+                );
+              })}
+            </View>
+
+            <View style={styles.dateModalFooter}>
+              <TouchableOpacity style={styles.todayBtn} onPress={handleSelectToday}>
+                <Text style={styles.todayBtnText}>今天</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cancelDateBtn} onPress={() => setShowDatePicker(false)}>
+                <Text style={styles.cancelDateText}>取消</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -223,6 +358,11 @@ const styles = StyleSheet.create({
   quickAmountBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.2)" },
   quickAmountText: { color: "#fff", fontSize: 14, fontWeight: "600" },
   sectionTitle: { fontSize: 16, fontWeight: "700", color: colors.text, marginHorizontal: 16, marginBottom: 12 },
+  dateSelector: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginHorizontal: 16, marginBottom: 20, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  dateSelectorLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
+  dateIcon: { width: 42, height: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryBg },
+  dateValue: { fontSize: 16, fontWeight: "700", color: colors.text },
+  dateMeta: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   categoryGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, marginBottom: 20, gap: 8 },
   categoryItem: { width: "22%", alignItems: "center", paddingVertical: 14, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
   categoryActive: { backgroundColor: colors.primaryBg, borderColor: colors.primaryBorder },
@@ -237,4 +377,23 @@ const styles = StyleSheet.create({
   bottomBar: { position: "absolute", bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 32, backgroundColor: colors.background },
   saveBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: colors.primary, borderRadius: 16, paddingVertical: 16 },
   saveBtnText: { color: "#fff", fontSize: 18, fontWeight: "600" },
+  dateModalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  dateModal: { backgroundColor: colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32 },
+  dateModalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 18 },
+  monthBtn: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.card },
+  dateModalTitle: { fontSize: 18, fontWeight: "800", color: colors.text },
+  weekRow: { flexDirection: "row", marginBottom: 8 },
+  weekday: { width: `${100 / 7}%`, textAlign: "center", fontSize: 13, color: colors.textSecondary, fontWeight: "600" },
+  calendarGrid: { flexDirection: "row", flexWrap: "wrap" },
+  dayCell: { width: `${100 / 7}%`, aspectRatio: 1, alignItems: "center", justifyContent: "center" },
+  dayCellSelected: { backgroundColor: colors.primary, borderRadius: 18 },
+  dayCellToday: { backgroundColor: colors.primaryBg, borderRadius: 18 },
+  dayText: { fontSize: 16, color: colors.text },
+  dayTextSelected: { color: "#fff", fontWeight: "700" },
+  dayTextToday: { color: colors.primary, fontWeight: "700" },
+  dateModalFooter: { flexDirection: "row", gap: 12, marginTop: 16 },
+  todayBtn: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 14, borderRadius: 14, backgroundColor: colors.primary },
+  todayBtnText: { fontSize: 16, fontWeight: "700", color: "#fff" },
+  cancelDateBtn: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 14, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  cancelDateText: { fontSize: 16, fontWeight: "700", color: colors.textSecondary },
 });

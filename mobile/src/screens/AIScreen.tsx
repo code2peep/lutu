@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, StatusBar, Alert } from "react-native";
+import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, StatusBar, Alert, Modal, Pressable, Share, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
@@ -21,7 +21,10 @@ export default function AIScreen() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeType, setActiveType] = useState<string | null>(null);
+  const [selectedMessage, setSelectedMessage] = useState<{ message: Message; index: number } | null>(null);
+  const [selectTextContent, setSelectTextContent] = useState<string | null>(null);
   const listRef = useRef<FlatList>(null);
+  const inputRef = useRef<TextInput>(null);
 
   // 加载历史消息
   useEffect(() => {
@@ -34,6 +37,16 @@ export default function AIScreen() {
       AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
     }
   }, [messages]);
+
+  useEffect(() => {
+    scrollToLatest();
+  }, [messages, loading]);
+
+  const scrollToLatest = (animated = true) => {
+    setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated });
+    }, 80);
+  };
 
   const loadMessages = async () => {
     try {
@@ -72,7 +85,56 @@ export default function AIScreen() {
 
   const copyMessage = async (content: string) => {
     await Clipboard.setStringAsync(content);
+    setSelectedMessage(null);
     Alert.alert("已复制", "消息已复制到剪贴板");
+  };
+
+  const editMessage = (content: string) => {
+    setInput(content);
+    setSelectedMessage(null);
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const followUpMessage = (content: string) => {
+    setInput(`基于这段内容继续追问：\n${content}\n\n`);
+    setSelectedMessage(null);
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const selectMessageText = (content: string) => {
+    setSelectedMessage(null);
+    setSelectTextContent(content);
+  };
+
+  const shareMessage = async (content: string) => {
+    setSelectedMessage(null);
+    try {
+      await Share.share({ message: content });
+    } catch {
+      Alert.alert("分享失败", "请稍后重试");
+    }
+  };
+
+  const deleteMessage = (index: number) => {
+    Alert.alert("删除消息", "确定要删除这条消息吗？", [
+      { text: "取消", style: "cancel" },
+      {
+        text: "删除",
+        style: "destructive",
+        onPress: () => {
+          setSelectedMessage(null);
+          setMessages((prev) => {
+            const next = prev.filter((_, i) => i !== index);
+            if (next.length > 0) {
+              AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+            } else {
+              AsyncStorage.removeItem(STORAGE_KEY);
+            }
+            return next;
+          });
+        },
+      },
+    ]);
   };
 
   const clearMessages = () => {
@@ -109,7 +171,8 @@ export default function AIScreen() {
         data={messages}
         keyExtractor={(_, i) => String(i)}
         contentContainerStyle={{ padding: 16, paddingBottom: 8, flexGrow: 1 }}
-        onContentSizeChange={() => listRef.current?.scrollToEnd()}
+        onContentSizeChange={() => scrollToLatest(false)}
+        onLayout={() => scrollToLatest(false)}
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="sparkles" size={40} color={colors.primaryBorder} />
@@ -125,13 +188,13 @@ export default function AIScreen() {
             </View>
           </View>
         }
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <TouchableOpacity
-            activeOpacity={item.role === "assistant" ? 0.7 : 1}
-            onLongPress={item.role === "assistant" ? () => copyMessage(item.content) : undefined}
+            activeOpacity={0.75}
+            onLongPress={() => setSelectedMessage({ message: item, index })}
             style={[styles.bubble, item.role === "user" ? styles.userBubble : styles.aiBubble]}
           >
-            <Text style={[styles.bubbleText, item.role === "user" && { color: "#fff" }]}>{item.content}</Text>
+            <Text selectable style={[styles.bubbleText, item.role === "user" && { color: "#fff" }]}>{item.content}</Text>
           </TouchableOpacity>
         )}
       />
@@ -142,6 +205,7 @@ export default function AIScreen() {
         {activeType && <View style={styles.typeTag}><Text style={styles.typeTagText}>{quickActions.find(a => a.type === activeType)?.label}</Text><TouchableOpacity onPress={() => setActiveType(null)}><Text style={styles.typeTagClose}>✕</Text></TouchableOpacity></View>}
         <View style={styles.inputRow}>
           <TextInput
+            ref={inputRef}
             style={styles.input}
             value={input}
             onChangeText={setInput}
@@ -155,6 +219,57 @@ export default function AIScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      <Modal visible={!!selectedMessage} transparent animationType="fade" onRequestClose={() => setSelectedMessage(null)}>
+        <Pressable style={styles.modalOverlay} onPress={() => setSelectedMessage(null)}>
+          <Pressable style={styles.actionMenu}>
+            <View style={styles.actionTopRow}>
+              <TouchableOpacity style={styles.actionTopItem} onPress={() => selectedMessage && copyMessage(selectedMessage.message.content)}>
+                <Ionicons name="copy-outline" size={24} color={colors.text} />
+                <Text style={styles.actionTopText}>复制</Text>
+              </TouchableOpacity>
+              <View style={styles.actionDivider} />
+              <TouchableOpacity style={styles.actionTopItem} onPress={() => selectedMessage && editMessage(selectedMessage.message.content)}>
+                <Ionicons name="create-outline" size={24} color={colors.text} />
+                <Text style={styles.actionTopText}>修改</Text>
+              </TouchableOpacity>
+              <View style={styles.actionDivider} />
+              <TouchableOpacity style={styles.actionTopItem} onPress={() => selectedMessage && followUpMessage(selectedMessage.message.content)}>
+                <Ionicons name="chatbubble-ellipses-outline" size={24} color={colors.text} />
+                <Text style={styles.actionTopText}>追问</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity style={styles.actionRow} onPress={() => selectedMessage && selectMessageText(selectedMessage.message.content)}>
+              <Ionicons name="text-outline" size={22} color={colors.text} />
+              <Text style={styles.actionText}>选取文字</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionRow} onPress={() => selectedMessage && shareMessage(selectedMessage.message.content)}>
+              <Ionicons name="share-social-outline" size={22} color={colors.text} />
+              <Text style={styles.actionText}>分享</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.actionRow, styles.deleteAction]} onPress={() => selectedMessage && deleteMessage(selectedMessage.index)}>
+              <Ionicons name="trash-outline" size={22} color={colors.danger} />
+              <Text style={[styles.actionText, { color: colors.danger }]}>删除</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={!!selectTextContent} transparent animationType="slide" onRequestClose={() => setSelectTextContent(null)}>
+        <View style={styles.textSelectOverlay}>
+          <View style={styles.textSelectPanel}>
+            <View style={styles.textSelectHeader}>
+              <Text style={styles.textSelectTitle}>选取文字</Text>
+              <TouchableOpacity onPress={() => setSelectTextContent(null)}>
+                <Ionicons name="close" size={24} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView>
+              <Text selectable style={styles.selectableText}>{selectTextContent}</Text>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -183,4 +298,18 @@ const styles = StyleSheet.create({
   inputRow: { flexDirection: "row", gap: 8, alignItems: "center" },
   input: { flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, fontSize: 16, color: colors.text, backgroundColor: colors.background },
   sendBtn: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", alignItems: "center", padding: 24 },
+  actionMenu: { width: "100%", maxWidth: 340, backgroundColor: colors.card, borderRadius: 18, overflow: "hidden" },
+  actionTopRow: { flexDirection: "row", paddingVertical: 16 },
+  actionTopItem: { flex: 1, alignItems: "center", gap: 6 },
+  actionTopText: { fontSize: 15, fontWeight: "600", color: colors.text },
+  actionDivider: { width: 1, backgroundColor: colors.border },
+  actionRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 22, paddingVertical: 16, borderTopWidth: 1, borderColor: colors.border },
+  actionText: { fontSize: 16, color: colors.text, fontWeight: "500" },
+  deleteAction: { backgroundColor: "#fff" },
+  textSelectOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end" },
+  textSelectPanel: { maxHeight: "75%", backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  textSelectHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
+  textSelectTitle: { fontSize: 18, fontWeight: "700", color: colors.text },
+  selectableText: { fontSize: 16, lineHeight: 24, color: colors.text },
 });
