@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
+const AI_MAX_OUTPUT_TOKENS = 4096;
 
 const SYSTEM_PROMPT = `你是「路途」自驾游AI助手。你的专长是：
 1. 自驾游路线规划（中国境内为主）
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: "deepseek-chat",
         messages,
-        max_tokens: 1024,
+        max_tokens: AI_MAX_OUTPUT_TOKENS,
         temperature: 0.7,
       }),
     });
@@ -64,7 +65,11 @@ export async function POST(request: Request) {
     }
 
     const data = await response.json();
-    const reply = data.choices?.[0]?.message?.content || "抱歉，没有生成回复";
+    const choice = data.choices?.[0];
+    const content = choice?.message?.content || "抱歉，没有生成回复";
+    const reply = choice?.finish_reason === "length"
+      ? `${content}\n\n（回答已达到当前长度上限，可以继续追问“继续”。）`
+      : content;
 
     return NextResponse.json({ reply });
   } catch (error) {
